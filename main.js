@@ -137,6 +137,7 @@ async function setAsHost() {
 		channel.addEventListener('message', event => addMessage(`${user}: ${event.data}`));
 		
 		channel.addEventListener('close', () => {
+			if (hostChannels.get(user) != channel) return;
 			hostChannels.delete(user);
 			addMessage(`${user} has disconnected`);
 		});

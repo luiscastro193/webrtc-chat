@@ -68,12 +68,17 @@ async function sendCandidate(candidate, id, targetId) {
 	return securePromise(() => post('candidate', {candidate: candidate, candidateId, id, targetId}));
 }
 
-let sendPromise = Promise.resolve();
-
 function sendCandidates(peerConnection, id, targetId) {
+	let sendPromise = Promise.resolve();
+	
 	peerConnection.addEventListener('icecandidate', event => {
 		sendPromise = sendPromise.finally(() => sendCandidate(event.candidate, id, targetId));
 	});
+}
+
+function addCandidate(peerConnection, candidate) {
+	peerConnection.addIceCandidate(candidate);
+	if (!candidate?.candidate) peerConnection.endOfCandidates = true;
 }
 
 class Candidates {
@@ -87,11 +92,16 @@ class Candidates {
 	constructor(id) {
 		this.id = id;
 		this.connections = new Map();
+		this.pending = [];
 		this.active = false;
 	}
 	
 	register(peerConnection, targetId) {
 		this.connections.set(targetId, peerConnection);
+		this.pending = this.pending.filter(response => {
+			if (response.targetId != targetId) return true;
+			addCandidate(peerConnection, response.candidate);
+		});
 		this.activate();
 	}
 	
@@ -111,10 +121,8 @@ class Candidates {
 				let response = await post('candidate-request', {id: this.id}).catch(petitionErrorHandler);
 				if (response) {
 					let peerConnection = this.connections.get(response.targetId);
-					if (peerConnection) {
-						peerConnection.addIceCandidate(response.candidate);
-						if (!response.candidate?.candidate) peerConnection.endOfCandidates = true;
-					}
+					if (peerConnection) addCandidate(peerConnection, response.candidate);
+					else this.pending.push(response);
 				}
 				this.checkActive();
 			}
@@ -179,7 +187,7 @@ export class Host {
 	
 	stopListening() {
 		this.listening = false;
-		this.queue.forEach(channel => channel.close());
+		this.queue.forEach(channel => channel[1].close());
 		this.queue = [];
 	}
 }
